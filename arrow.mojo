@@ -927,17 +927,19 @@ struct _ListSink(_ByteSink, Movable):
 
 
 struct _FileSink(_ByteSink, Movable):
-    var file: FileHandle
+    # Optional so finish() can close it: FileHandle.close() is `mut self` on Mojo 1.2
+    # and consuming on 1.3, so close by taking the handle out and destroying it.
+    var file: Optional[FileHandle]
 
     def __init__(out self, var file: FileHandle):
-        self.file = file^
+        self.file = Optional[FileHandle](file^)
 
     def put(mut self, data: List[UInt8]) raises:
-        self.file.write_bytes(Span(data))
+        self.file.value().write_bytes(Span(data))
 
     def put_zeros(mut self, n: Int) raises:
         var zeros = List[UInt8](length=n, fill=UInt8(0))
-        self.file.write_bytes(Span(zeros))
+        self.file.value().write_bytes(Span(zeros))
 
 
 def _layout_buffer(mut descs: List[BufferDesc], mut cur: Int, size: Int) raises:
@@ -1589,7 +1591,8 @@ struct ArrowFileWriter(Movable):
             raise Error("arrow: ArrowFileWriter.finish: writer already finished")
         self._finished = True
         self._sink.put(_encode_file_footer(self._schema, self._blocks, self._n_blocks))
-        self._sink.file.close()
+        var f = self._sink.file.take()
+        _ = f^
 
 
 def decode_arrow_file(
